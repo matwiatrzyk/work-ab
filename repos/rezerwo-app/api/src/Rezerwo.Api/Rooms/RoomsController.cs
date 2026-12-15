@@ -34,8 +34,9 @@ public class RoomsController(Db db, TimeProvider time) : ControllerBase
             var grouped = await c.QueryAsync<CountRow>(
                 "SELECT room_id, COUNT(*) AS cnt FROM bookings "
                     + "WHERE room_id IN @ids AND status='confirmed' "
-                    + "AND starts_at_utc >= @start AND starts_at_utc < @end GROUP BY room_id",
-                new { ids, start, end }
+                    + "AND strftime('%Y-%m-%d %H:%M:%f', starts_at_utc) >= @start "
+                    + "AND strftime('%Y-%m-%d %H:%M:%f', starts_at_utc) < @end GROUP BY room_id",
+                new { ids, start = SqlInstant(start), end = SqlInstant(end) }
             );
             foreach (var g in grouped)
                 counts[g.room_id] = g.cnt;
@@ -61,6 +62,11 @@ public class RoomsController(Db db, TimeProvider time) : ControllerBase
                 counts.GetValueOrDefault(r.r.id)
             ));
     }
+
+    // starts_at_utc is TEXT in mixed ISO formats; strftime normalizes it to UTC 'yyyy-MM-dd HH:mm:ss.fff',
+    // so bounds are bound in the same fixed format and compared as instants.
+    private static string SqlInstant(DateTime utc) =>
+        utc.ToString("yyyy-MM-dd HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture);
 
     // Office week: Monday 06:00 local time (inclusive) to the next Monday 06:00 local time (exclusive).
     // The end is start + 7 local days (not 168 hours), so DST changes are respected.

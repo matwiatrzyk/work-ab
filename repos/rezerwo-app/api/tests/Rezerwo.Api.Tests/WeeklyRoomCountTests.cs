@@ -175,4 +175,38 @@ public sealed class WeeklyRoomCountTests
         var availability = await client.GetStringAsync("/rooms/1/availability?date=2026-10-14");
         Assert.That(availability, Does.Not.Contain("weekly_booking_count"));
     }
+
+    private static void AddRaw(ApiFactory app, int room, string rawStart)
+    {
+        using var c = app.Services.GetRequiredService<Db>().Open();
+        c.Execute(
+            "INSERT INTO bookings(room_id,organizer_id,cost_center_id,title,attendees_count,"
+                + "starts_at_utc,ends_at_utc,status,cost_minor,cancellation_fee_minor,created_at_utc) "
+                + "VALUES(@room,1,1,'t',1,@raw,@raw,'confirmed',0,0,@raw)",
+            new { room, raw = rawStart }
+        );
+    }
+
+    // Stored text formats vary (space or 'T' separator, 'Z' or offset); classification must not
+    // depend on lexicographic comparison. Warsaw week: 2026-10-12T04:00Z .. 2026-10-19T04:00Z.
+    [TestCase("2026-10-12T03:00:00Z", 0)]
+    [TestCase("2026-10-12T00:00:00Z", 0)]
+    [TestCase("2026-10-19T03:30:00Z", 1)]
+    [TestCase("2026-10-19T00:00:00Z", 1)]
+    [TestCase("2026-10-12T05:00:00Z", 1)]
+    [TestCase("2026-10-12 05:00:00", 1)]
+    [TestCase("2026-10-12T04:00:00+00:00", 1)]
+    [TestCase("2026-10-19T04:00:00Z", 0)]
+    [TestCase("2026-10-19 03:59:59", 1)]
+    [TestCase("2026-10-12 03:59:59.999", 0)]
+    [TestCase("2026-10-19 03:59:59.999", 1)]
+    [TestCase("2026-10-12T06:00:00+02:00", 1)]
+    [TestCase("2026-10-19T06:00:00+02:00", 0)]
+    public async Task Raw_stored_timestamp_formats_are_classified_by_instant(string raw, int expected)
+    {
+        using var app = Start(Wednesday, out var client);
+        AddRaw(app, 1, raw);
+        var counts = await Counts(client);
+        Assert.That(counts[1], Is.EqualTo(expected), raw);
+    }
 }
